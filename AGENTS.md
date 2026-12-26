@@ -64,7 +64,8 @@ top level is public API.
   provider-specific language codes it speaks. `registry.py` also owns
   `ResolvedEngine` resolution and `validate_config`.
 - `translator/text/` — dependency-light helpers: `html.py`, `languages.py`,
-  `detect.py`, `glossary.py`. Nothing here knows about engines or HTTP.
+  `detect.py`, `langid.py` (reads the bundled fastText language model),
+  `glossary.py`. Nothing here knows about engines or HTTP.
 - `translator/config/` — `models.py`, `defaults.py` (built-in free lanes),
   `overlay.py` (the sparse merge/diff), `io.py`, and `legacy.py` (support for
   older file shapes, quarantined so it can be deleted as a unit). The optional
@@ -120,10 +121,8 @@ Tasks are defined with poethepoet in `pyproject.toml` (`uv run poe <task>`):
 
 ## Conventions
 
-- Python ≥ 3.9, managed with **uv** (`uv sync`, `uv run …`). The floor is
-  deliberate — embedding hosts pin old interpreters — and it costs
-  `_compat.StrEnum`, the `eval-type-backport` dependency, and the lazily
-  created asyncio primitives in `core/limits.py`. Keep them.
+- Python ≥ 3.11, managed with **uv** (`uv sync`, `uv run …`). The floor
+  matches lncrawl's.
 - **FastAPI** for the HTTP layer (matches lncrawl's stack).
 - Lint/format with **ruff** (`uv run ruff check .`, `uv run ruff format .`).
 - Type-check before declaring work complete.
@@ -131,7 +130,7 @@ Tasks are defined with poethepoet in `pyproject.toml` (`uv run poe <task>`):
   gotchas the code cannot express, one line max. Never narrate what the code
   does, restate names, or explain a change to the reviewer.
 - Keep the image small: multi-stage Dockerfile, models mounted/downloaded at
-  runtime, not baked into the image.
+  runtime, not baked into the image. The 1 MB language model is the exception.
 
 ## Workflow rules
 

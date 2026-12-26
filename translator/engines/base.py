@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import abc
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any, ClassVar, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .._compat import StrEnum
 from ..config import EngineKind, PartialFailurePolicy
 from ..schemas import HtmlContext
 from ..text.languages import allowed as lang_allowed

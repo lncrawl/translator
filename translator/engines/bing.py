@@ -79,13 +79,7 @@ class BingEngine(HttpEngine):
         super().__init__(config)
         self._token: str = ""
         self._token_expiry: float = float("-inf")
-        self._lazy_token_lock: asyncio.Lock | None = None
-
-    @property
-    def _token_lock(self) -> asyncio.Lock:
-        if self._lazy_token_lock is None:
-            self._lazy_token_lock = asyncio.Lock()
-        return self._lazy_token_lock
+        self._token_lock = asyncio.Lock()
 
     @staticmethod
     def _apply_glossary(text: str, glossary: dict[str, str]) -> str:

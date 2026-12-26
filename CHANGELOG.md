@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+### Changed
+
+- Language detection now runs fastText's compressed model, which is bundled and read in pure Python. It replaces `langdetect`, which publishes no Python 3 wheel, so installing with source builds disabled (`uv pip install --no-build`) now works ([#2](https://github.com/lncrawl/translator/issues/2)). The model file (1 MB) is licensed CC BY-SA 3.0.
+- Text that carries too little evidence to name a language is now reported as `und` instead of a guess.
+
+### Removed
+
+- Support for Python 3.9 and 3.10. The minimum is now Python 3.11.
+
 ## [0.2.2] - 2026-07-31
 
 ### Changed
@@ -73,6 +84,7 @@ First release.
 - Standalone deployment via Docker (`ghcr.io/lncrawl/translator`) or the `server` extra (`uvicorn translator.main:app`).
 - Python 3.9+ support.
 
+[0.3.0]: https://github.com/lncrawl/translator/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/lncrawl/scraper/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/lncrawl/scraper/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/lncrawl/scraper/compare/v0.1.3...v0.2.0

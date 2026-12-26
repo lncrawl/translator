@@ -152,9 +152,10 @@ omitted (the result is echoed back as `detected_source_lang`). Two layers:
 1. **Script heuristics** — Unicode-range analysis separates hangul (ko),
    kana (ja), and hanzi-only text cheaply and near-perfectly for KO/JA;
    hanzi-only text is ambiguous between zh and ja.
-2. **Statistical detector** — a small pure-Python local library
-   (`langdetect`, seeded for determinism) resolves ambiguous cases and
-   covers non-CJK languages.
+2. **Statistical detector** — fastText's compressed model (`lid.176.ftz`,
+   1 MB, bundled) resolves ambiguous cases and covers non-CJK languages.
+   `text/langid.py` reads it in pure Python, so it needs no dependency. It
+   always names a language, so an answer below 0.3 is reported as `und`.
 
 No network call, no engine quota. HTML input is text-extracted first.
 

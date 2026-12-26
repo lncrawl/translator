@@ -34,7 +34,7 @@ so the caller keeps names and terms consistent across thousands of chapters.
 | 🔀 **Switchable engines** | OpenAI-compatible LLMs, DeepL, Baidu, and a **keyless Bing** lane behind one router. |
 | ♻️ **Resilient routing** | Client-side rate limiting, retries, cooldowns, and quota-aware failover across lanes. |
 | 🎛️ **Live config** | Browser dashboard + CRUD API; edits apply atomically and persist to a sparse YAML overlay. |
-| 🧭 **Offline detection** | Unicode-script heuristics + `langdetect` — no network, no engine quota. |
+| 🧭 **Offline detection** | Unicode-script heuristics + a bundled 1 MB fastText model — no network, no engine quota. |
 | 🧩 **Standalone or embedded** | Docker/uvicorn service, or a thread-safe synchronous Python facade. |
 
 ---
@@ -79,7 +79,7 @@ engines enable instantly, no restart needed.
 ## 📦 Use as a library
 
 ```bash
-pip install lncrawl-translator   # Python 3.9+
+pip install lncrawl-translator   # Python 3.11+
 ```
 
 The embedded service is a thread-safe, synchronous facade that runs the same engine router
@@ -90,12 +90,14 @@ from translator import TranslatorService
 
 service = TranslatorService(config_path="translator.yml")
 
-service.detect(["どこから来ましたか"])                 # local, no quota
-response = service.translate_text({
-    "texts": ["少年は勇者になった"],
-    "target_lang": "en",
-    "glossary": {"勇者": "Hero"},
-})
+service.detect(["どこから来ましたか"])  # local, no quota
+response = service.translate_text(
+    {
+        "texts": ["少年は勇者になった"],
+        "target_lang": "en",
+        "glossary": {"勇者": "Hero"},
+    }
+)
 print(response.translations, response.engine, response.new_terms)
 
 service.close()  # on shutdown

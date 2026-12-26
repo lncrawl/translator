@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal, TypeVar
 
 from ..config import AppConfig
@@ -27,7 +27,7 @@ from ..engines import (
 )
 from ..engines import is_available as engine_is_available
 from ..errors import ApiError
-from .limits import UTC, EngineRuntime, ProviderRuntime, min_interval
+from .limits import EngineRuntime, ProviderRuntime, min_interval
 
 logger = logging.getLogger(__name__)
 

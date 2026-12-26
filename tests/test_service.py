@@ -142,9 +142,8 @@ def test_mounted_app_shares_store_and_hops_loops() -> None:
 
 
 def test_service_construction_from_worker_thread() -> None:
-    # Engines must not bind asyncio primitives at construction: the embedded
-    # service is built lazily on whatever host thread first needs it, and
-    # Python 3.9 binds primitives to a loop at construction time.
+    # The embedded service is built on whatever host thread first needs it,
+    # so construction must not require an event loop on that thread.
     from pathlib import Path
 
     from translator.config import load_config

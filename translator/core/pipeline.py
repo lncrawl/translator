@@ -194,7 +194,7 @@ async def translate_via_segments(
             " text nodes",
             ErrorKind.TRANSIENT,
         )
-    for node, text in zip(nodes, translated):
+    for node, text in zip(nodes, translated, strict=True):
         node.replace_with(text)
     return HtmlResult(
         html=str(soup),

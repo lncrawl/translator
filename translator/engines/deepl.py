@@ -9,7 +9,7 @@ request (see ``translator.text.glossary``).
 from __future__ import annotations
 
 import calendar
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -28,8 +28,6 @@ from .base import (
     narrow,
 )
 from .http import HttpEngine
-
-UTC = timezone.utc
 
 _FREE_BASE_URL = "https://api-free.deepl.com"
 _PRO_BASE_URL = "https://api.deepl.com"
@@ -145,7 +143,7 @@ class DeepLEngine(HttpEngine):
             target_lang=target_lang,
             html=False,
         )
-        return [reinject(t, m) for t, (_, m) in zip(translated, protected)]
+        return [reinject(t, m) for t, (_, m) in zip(translated, protected, strict=True)]
 
     async def translate_html(
         self,

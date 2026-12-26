@@ -1,8 +1,9 @@
-"""Local language detection: Unicode script heuristics + langdetect fallback.
+"""Local language detection: Unicode script heuristics + a tiny model.
 
 No network calls and no engine quota. Hangul and kana identify Korean and
 Japanese near-perfectly; hanzi-only text (ambiguous between Chinese and a
-kanji-only Japanese title) and everything else goes through langdetect.
+kanji-only Japanese title) and everything else goes through
+fastText's 1 MB language model, which ships with the package.
 """
 
 from __future__ import annotations
@@ -10,8 +11,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from bs4 import BeautifulSoup
+
+from .langid import LanguageModel
 
 _HANGUL = re.compile(r"[가-힯ᄀ-ᇿ㄰-㆏]")
 _KANA = re.compile(r"[぀-ヿㇰ-ㇿｦ-ﾟ]")
@@ -23,6 +27,11 @@ _MAX_CHARS = 4000
 # Hanzi may only claim zh when it dominates the text; a latin-script sentence
 # quoting a few hanzi terms (names, titles) belongs to the statistical detector.
 _MIN_HAN_FRACTION = 0.25
+
+# The model always names a language; wrong names mostly score below this.
+_MIN_CONFIDENCE = 0.3
+
+_MODEL_PATH = Path(__file__).with_name("lid.176.ftz")
 
 
 @dataclass(frozen=True)
@@ -41,28 +50,19 @@ def _strip_html(text: str) -> str:
 
 
 @lru_cache(maxsize=1)
-def _detect_langs():  # type: ignore[no-untyped-def]
-    from langdetect import DetectorFactory, detect_langs
-
-    # langdetect is nondeterministic unless seeded.
-    DetectorFactory.seed = 0
-    return detect_langs
+def _model() -> LanguageModel:
+    return LanguageModel(_MODEL_PATH)
 
 
-def _langdetect_detect(text: str) -> Detection:
-    from langdetect.lang_detect_exception import LangDetectException
-
-    try:
-        values = _detect_langs()(text)
-    except LangDetectException:
-        # Raised on featureless input (digits, punctuation, emoji).
+def _statistical_detect(text: str) -> Detection:
+    if not any(char.isalpha() for char in text):
         return UNKNOWN
-    if not values:
+    scores = _model().scores(text.lower() if text.isupper() else text)
+    # Languages without an ISO 639-1 code have three letters in the model.
+    code = max((c for c in scores if len(c) == 2), key=scores.__getitem__)
+    if scores[code] < _MIN_CONFIDENCE:
         return UNKNOWN
-    best = values[0]
-    # langdetect reports regional variants (zh-cn, zh-tw); keep the base code.
-    code = str(best.lang).split("-")[0].lower()
-    return Detection(code, round(float(best.prob), 4))
+    return Detection(code, round(scores[code], 4))
 
 
 def detect_code(text: str) -> str | None:
@@ -98,4 +98,4 @@ def detect_language(text: str) -> Detection:
         if han > 0 and han >= hangul and han / len(plain) >= _MIN_HAN_FRACTION:
             return Detection("zh", min(0.95, 0.6 + 0.01 * han))
 
-    return _langdetect_detect(plain)
+    return _statistical_detect(plain)

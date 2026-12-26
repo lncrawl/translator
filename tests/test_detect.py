@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from translator.text.detect import detect_code, detect_language
 
 
@@ -61,7 +63,30 @@ def test_detect_code_is_none_when_unknown() -> None:
     assert detect_code("<p></p>") is None
 
 
-def test_featureless_input_is_unknown() -> None:
-    # Digits/punctuation reach langdetect (no CJK, not blank) but carry no
-    # linguistic features, so langdetect raises and we report "und".
-    assert detect_language("12345 67890 !@#$% ^&*()").language == "und"
+@pytest.mark.parametrize(
+    "text", ["12345 67890 !@#$% ^&*()", "...", "😀😀😀", "★☆★☆", "Xiao Yan"]
+)
+def test_input_without_evidence_is_unknown(text: str) -> None:
+    detection = detect_language(text)
+    assert detection.language == "und"
+    assert detection.confidence == 0.0
+
+
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        ("es", "La puerta se abrió lentamente y ella entró en la habitación."),
+        ("pt", "Ele abriu a porta devagar e olhou para a rua vazia."),
+        ("fr", "Il entra dans la chambre sans faire de bruit."),
+        ("id", "Dia membuka pintu perlahan dan melihat ke luar jendela."),
+        ("vi", "Hắn chậm rãi mở cửa và nhìn ra ngoài cửa sổ."),
+        ("tr", "Kapıyı yavaşça açtı ve pencereden dışarı baktı."),
+        ("ru", "Он тихо вошёл в комнату и посмотрел в окно."),
+        ("ar", "فتح الباب ببطء ونظر من النافذة."),
+        ("th", "เขาเปิดประตูช้าๆ แล้วมองออกไปนอกหน้าต่าง"),
+    ],
+)
+def test_other_languages(code: str, text: str) -> None:
+    detection = detect_language(text)
+    assert detection.language == code
+    assert 0.3 <= detection.confidence <= 1.0

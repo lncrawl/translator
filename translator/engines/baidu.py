@@ -201,7 +201,7 @@ class BaiduEngine(HttpEngine):
             batch_bytes += line_bytes
         if batch:
             await self._flush(batch, target, results)
-        return [reinject(r, m) for r, m in zip(results, mappings)]
+        return [reinject(r, m) for r, m in zip(results, mappings, strict=True)]
 
     async def _flush(
         self, batch: list[tuple[int, str]], target: str, results: list[str]
@@ -213,5 +213,5 @@ class BaiduEngine(HttpEngine):
                 f"{self.id}: expected {len(batch)} lines, got {len(translated)}",
                 ErrorKind.TRANSIENT,
             )
-        for (index, _), dst in zip(batch, translated):
+        for (index, _), dst in zip(batch, translated, strict=True):
             results[index] = dst

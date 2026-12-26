@@ -10,12 +10,10 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 
 from ..config import FailurePolicy
 from ..engines import Engine, EngineStatus, ProviderSettings
-
-UTC = timezone.utc
 
 
 def min_interval(settings: ProviderSettings) -> float:
@@ -38,23 +36,13 @@ class ProviderRuntime:
     next_allowed: float = 0.0
     quota_resets_at: datetime | None = None
     active_requests: int = 0
-    # asyncio primitives are created on first use so they bind to the loop
-    # that actually runs the router: Python 3.9 binds them at construction,
-    # and the embedded service builds runtimes outside its router loop.
-    _semaphore: asyncio.Semaphore | None = field(default=None, repr=False)
-    _rate_lock: asyncio.Lock | None = field(default=None, repr=False)
+    semaphore: asyncio.Semaphore = field(init=False, repr=False)
+    rate_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, init=False, repr=False
+    )
 
-    @property
-    def semaphore(self) -> asyncio.Semaphore:
-        if self._semaphore is None:
-            self._semaphore = asyncio.Semaphore(self.max_concurrency)
-        return self._semaphore
-
-    @property
-    def rate_lock(self) -> asyncio.Lock:
-        if self._rate_lock is None:
-            self._rate_lock = asyncio.Lock()
-        return self._rate_lock
+    def __post_init__(self) -> None:
+        self.semaphore = asyncio.Semaphore(self.max_concurrency)
 
     def quota_blocked(self, now: datetime) -> bool:
         return self.quota_resets_at is not None and now < self.quota_resets_at
