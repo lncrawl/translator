@@ -59,3 +59,12 @@ jobs:
             --field tag="v${{ steps.changelog.outputs.value }}"
         env:
           GH_TOKEN: ${{ secrets.LNCRAWL_PAT }}
+
+      # A tag pushed with GITHUB_TOKEN does not trigger docker.yml by itself.
+      - name: Trigger Docker workflow
+        run: |
+          gh workflow run docker.yml \
+            --repo "${{ github.repository }}" \
+            --ref "v${{ steps.changelog.outputs.value }}"
+        env:
+          GH_TOKEN: ${{ secrets.LNCRAWL_PAT }}
