@@ -1,11 +1,12 @@
-"""Bing / Microsoft Translator engine — keyless, via the Edge auth endpoint.
+"""Bing / Microsoft Translator engine — keyless, via Edge's translate endpoint.
 
-`edge.microsoft.com/translate/auth` issues a short-lived bearer token (the same
-one Edge's built-in page translator uses); it authorizes the public
-`api.cognitive.microsofttranslator.com` translate API. No account or API key.
-Native HTML handling via `textType=html`. Glossary terms are enforced with the
-service's own `<mstrans:dictionary>` markup, which forces an exact translation
-for a wrapped span in both text and HTML modes.
+`edge.microsoft.com/translate/translatetext` is what Edge's built-in page
+translator posts to. It takes a JSON array of strings and needs no account, key
+or token. (The token endpoint this engine used before, `/translate/auth`, was
+removed by Microsoft and answers 404.) The endpoint always reads its input as
+HTML, so plain segments are escaped on the way in and unescaped on the way out.
+Glossary terms are enforced with the service's own `<mstrans:dictionary>`
+markup, which forces an exact translation for a wrapped span.
 
 Unofficial free use of a Microsoft endpoint — a best-effort fallback lane, not
 an SLA'd provider. It can change or throttle without notice.
@@ -13,11 +14,8 @@ an SLA'd provider. It can change or throttle without notice.
 
 from __future__ import annotations
 
-import asyncio
 import re
-import time
-from html import escape
-from typing import Any
+from html import escape, unescape
 
 import httpx
 
@@ -29,15 +27,11 @@ from .base import (
     ErrorKind,
     HtmlResult,
     HtmlSupport,
-    ResolvedEngine,
     setting,
 )
 from .http import HttpEngine
 
-_AUTH_URL = "https://edge.microsoft.com/translate/auth"
-_TRANSLATE_URL = "https://api.cognitive.microsofttranslator.com/translate"
-# Edge tokens live ~10 minutes; refresh a little early.
-_TOKEN_TTL = 480.0
+_TRANSLATE_URL = "https://edge.microsoft.com/translate/translatetext"
 # MS caps a request at 50k chars across the whole array; stay well under it.
 _MAX_INPUT_TOKENS = 20_000
 
@@ -75,12 +69,6 @@ class BingEngine(HttpEngine):
     READ_TIMEOUT = 120.0
     ENGINE_SETTINGS = BingEngineSettings
 
-    def __init__(self, config: ResolvedEngine) -> None:
-        super().__init__(config)
-        self._token: str = ""
-        self._token_expiry: float = float("-inf")
-        self._token_lock = asyncio.Lock()
-
     @staticmethod
     def _apply_glossary(text: str, glossary: dict[str, str]) -> str:
         """Wrap glossary source terms in the service's forced-translation markup.
@@ -100,43 +88,19 @@ class BingEngine(HttpEngine):
 
         return pattern.sub(wrap, text)
 
-    async def _auth_token(self) -> str:
-        if time.monotonic() < self._token_expiry:
-            return self._token
-        async with self._token_lock:
-            if time.monotonic() < self._token_expiry:
-                return self._token
-            try:
-                response = await self._client.get(_AUTH_URL)
-                response.raise_for_status()
-            except httpx.HTTPError as exc:
-                raise EngineError(
-                    f"{self.id}: auth failed: {exc}", ErrorKind.TRANSIENT
-                ) from exc
-            self._token = response.text.strip()
-            self._token_expiry = time.monotonic() + _TOKEN_TTL
-            return self._token
-
     async def _translate(
         self,
         texts: list[str],
         *,
         source_lang: str | None,
         target_lang: str,
-        html: bool,
     ) -> list[str]:
-        params: dict[str, Any] = {"api-version": "3.0", "to": lang_code(target_lang)}
+        params = {"to": lang_code(target_lang)}
         if source_lang:
             params["from"] = lang_code(source_lang)
-        if html:
-            params["textType"] = "html"
-        token = await self._auth_token()
         try:
             response = await self._client.post(
-                _TRANSLATE_URL,
-                params=params,
-                headers={"Authorization": f"Bearer {token}"},
-                json=[{"Text": t} for t in texts],
+                _TRANSLATE_URL, params=params, json=texts
             )
         except httpx.HTTPError as exc:
             raise self.transport_error(exc) from exc
@@ -150,11 +114,7 @@ class BingEngine(HttpEngine):
         return self.expect_count(results, len(texts))
 
     def classify_http_error(self, response: httpx.Response) -> EngineError:
-        status = response.status_code
-        if status == 401:  # token expired mid-flight; drop it and retry
-            self._token_expiry = float("-inf")
-            return self.status_error(response, ErrorKind.TRANSIENT)
-        if status == 429:
+        if response.status_code == 429:
             return self.status_error(response, ErrorKind.QUOTA)
         return super().classify_http_error(response)
 
@@ -169,10 +129,16 @@ class BingEngine(HttpEngine):
     ) -> list[str]:
         if not segments:
             return []
-        prepared = [self._apply_glossary(s, glossary) for s in segments]
-        return await self._translate(
-            prepared, source_lang=source_lang, target_lang=target_lang, html=False
+        # The endpoint reads everything as HTML, so a bare `<` or `&` in plain
+        # text has to be escaped, and the glossary's terms with it to still match.
+        terms = {escape(src, quote=False): dst for src, dst in glossary.items()}
+        prepared = [
+            self._apply_glossary(escape(s, quote=False), terms) for s in segments
+        ]
+        translated = await self._translate(
+            prepared, source_lang=source_lang, target_lang=target_lang
         )
+        return [unescape(t) for t in translated]
 
     async def translate_html(
         self,
@@ -186,6 +152,6 @@ class BingEngine(HttpEngine):
     ) -> HtmlResult:
         prepared = self._apply_glossary(html, glossary)
         translated = await self._translate(
-            [prepared], source_lang=source_lang, target_lang=target_lang, html=True
+            [prepared], source_lang=source_lang, target_lang=target_lang
         )
         return HtmlResult(html=translated[0])

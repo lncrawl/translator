@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-27
+
+### Fixed
+
+- **The Bing engine works again.** Microsoft removed the token endpoint it started with, so every request failed with `auth failed: 404 Not Found`. It now posts to the endpoint Edge's own page translator uses, which needs no token.
+- A `<` or `&` in a plain text segment sent to Bing is no longer read as markup.
+
 ## [0.4.0] - 2026-12-27
 
 ### Security
