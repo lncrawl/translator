@@ -79,7 +79,7 @@ engines enable instantly, no restart needed.
 ## 📦 Use as a library
 
 ```bash
-pip install lncrawl-translator   # Python 3.11+
+pip install lncrawl-translator   # Python 3.11.5+
 ```
 
 The embedded service is a thread-safe, synchronous facade that runs the same engine router

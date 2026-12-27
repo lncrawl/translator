@@ -121,7 +121,7 @@ Tasks are defined with poethepoet in `pyproject.toml` (`uv run poe <task>`):
 
 ## Conventions
 
-- Python ≥ 3.11, managed with **uv** (`uv sync`, `uv run …`). The floor
+- Python ≥ 3.11.5, managed with **uv** (`uv sync`, `uv run …`). The floor
   matches lncrawl's.
 - **FastAPI** for the HTTP layer (matches lncrawl's stack).
 - Lint/format with **ruff** (`uv run ruff check .`, `uv run ruff format .`).
