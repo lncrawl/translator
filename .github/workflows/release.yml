@@ -11,7 +11,7 @@ on:
         required: true
         type: string
   push:
-    tags: ["v*"]
+    tags: ['v*']
 
 permissions:
   contents: write
@@ -51,7 +51,7 @@ jobs:
       # setup-uv stopped publishing floating major tags after v7 — pin exact.
       - uses: astral-sh/setup-uv@v8.3.2
         with:
-          python-version: "3.12"
+          python-version: '3.12'
 
       - name: Install
         run: uv sync --all-groups --all-extras
@@ -107,7 +107,9 @@ jobs:
           tag_name: ${{ steps.tag.outputs.name }}
           name: ${{ steps.tag.outputs.name }}
           body_path: release-notes.md
-          files: dist/*
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
           fail_on_unmatched_files: true
           draft: false
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
