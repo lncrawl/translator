@@ -20,8 +20,9 @@ Providers table (or `PATCH /providers/{id}` with
 `{"settings": {"api_key": "..."}}`) —
 the matching engines enable instantly, no restart needed.
 
-The API has no authentication — see "Security" below before running it
-anywhere other than localhost or a private network.
+The compose file publishes the port on every interface, and the API is open
+until you set `TRANSLATOR_API_TOKEN`. See "Security" below before running it
+where untrusted machines can reach the port.
 
 Prebuilt images (amd64 + arm64) are published to
 `ghcr.io/lncrawl/translator` on every push to main (`latest`, `sha-…`) and
@@ -177,8 +178,12 @@ Keys live in the config file and are **write-only** through the API: every
 response (including `GET /config`) replaces stored secrets with the
 `"__secret__"` placeholder, and sending that placeholder back means "keep
 the stored value" — so a fetched config can be edited and re-applied
-without ever exposing a token. Still keep the service on a private network
-and the config file out of version control.
+without ever exposing a token. A stored key also stays with the endpoint it
+was saved for: changing a provider's `base_url` or `kind` is refused with
+`secret_required` unless the same request sends the key again (or clears it
+with `null`), so nobody who can edit the config can aim a saved key at a host
+of their own. The file itself is written readable by its owner only; keep it
+out of version control.
 
 ## Local LLM lane (optional)
 
@@ -199,14 +204,46 @@ plain NMT model would.
 
 ## Security
 
-The API is completely open — no authentication. It is designed for
-localhost or a trusted internal network only. Anyone who can reach the
-port can translate and change the config (including pointing a provider at
-their own `base_url`, which would receive the stored key). Provider API
-keys themselves are write-only — no endpoint ever returns a stored secret,
-only a redaction placeholder. Never expose port 8184 to the internet; if
-remote access is needed, put it behind a reverse proxy that handles
-auth + TLS.
+Out of the box the API is open: anyone who can reach the port can translate
+(spending your quota) and change the config. Three settings close that.
+
+- **The port is published on every interface.** `compose.yml` maps
+  `8184:8184`, and a port Docker publishes this way is reachable from the
+  internet even behind a host firewall such as ufw. On a machine with a
+  public address, either set the token below or change the mapping to
+  `127.0.0.1:8184:8184` to keep the service to the machine itself.
+- **`TRANSLATOR_API_TOKEN`** makes every API call require
+  `Authorization: Bearer <token>`. Only the dashboard shell, its static
+  files, the API docs and `/health` stay open. Open the dashboard as
+  `http://host:8184/#token=<token>`: the page keeps the token for that tab
+  and sends it with each call. Set it whenever anything but localhost can
+  reach the port, and serve it over TLS (a reverse proxy) so the token is not
+  sent in the clear.
+- **`TRANSLATOR_ALLOWED_HOSTS`** lists the host names the service answers
+  to, comma-separated. A request is always accepted when its `Host` is an IP
+  address, `localhost`, or a single-label name (a Docker service, a machine
+  on the LAN); any other name must be listed, or the request is refused with
+  `host_not_allowed`. This stops a web page from pointing its own domain at
+  your machine and calling the API from the browser (DNS rebinding). Behind
+  a proxy that forwards the public name, list that name. `*` turns the check
+  off.
+
+What holds no matter who gets in:
+
+- Provider keys are write-only: no endpoint returns a stored secret, only a
+  redaction placeholder. A stored key cannot be redirected either: changing a
+  provider's `base_url` or `kind` needs the key sent again.
+- What a provider answers on an error is written to the log, not returned to
+  the caller, so the API cannot be used to read pages from hosts inside your
+  network. Callers see the status code only.
+- Translated HTML is cut down to the markup of its source before it is
+  returned: tags and attributes the source does not have (scripts, event
+  handlers, new links or images) are removed and reported in `warnings`.
+  Callers that render the result should still treat it as they treat the
+  source.
+
+Behind a proxy that strips a path prefix, start uvicorn with
+`--root-path /prefix`. The app does not read `X-Forwarded-Prefix`.
 
 ## Runtime config API
 
@@ -280,7 +317,9 @@ persist across restarts.
   tags are rejected with `422`.
 - Request payloads are capped: 10 MB per request body (`413`), 1,000,000
   characters of HTML per chapter, 10,000 characters per text item, 5,000 per
-  context field (`422`).
+  context field, 50,000 glossary terms (`422`).
+- Engine errors in API responses carry the provider's HTTP status only; the
+  provider's own message is in the service log.
 
 ## Sanity checks
 

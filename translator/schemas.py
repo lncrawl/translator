@@ -19,12 +19,15 @@ from .text.languages import canonicalize
 MAX_TEXT_CHARS = 10_000
 MAX_HTML_CHARS = 1_000_000
 MAX_CONTEXT_CHARS = 5_000
+# Each term is searched for in the source, so the count bounds that work.
+MAX_GLOSSARY_TERMS = 50_000
 
 TextItem = Annotated[str, StringConstraints(max_length=MAX_TEXT_CHARS)]
 ContextStr = Annotated[str, StringConstraints(max_length=MAX_CONTEXT_CHARS)]
 # BCP 47 tag: ISO 639-1 primary subtag + optional script/region subtag,
 # canonicalized (zh-tw -> zh-Hant, pt-br -> pt-BR). Invalid tags 422.
 LangCode = Annotated[str, AfterValidator(canonicalize)]
+Glossary = Annotated[dict[str, str], Field(max_length=MAX_GLOSSARY_TERMS)]
 
 
 class TranslateTextRequest(BaseModel):
@@ -37,7 +40,7 @@ class TranslateTextRequest(BaseModel):
         default="en",
         description="ISO 639-1 language code",
     )
-    glossary: dict[str, str] = {}
+    glossary: Glossary = {}
     context: ContextStr | None = None
     engine: str | None = None
 
@@ -66,7 +69,7 @@ class TranslateHtmlRequest(BaseModel):
         default="en",
         description="ISO 639-1 language code",
     )
-    glossary: dict[str, str] = {}
+    glossary: Glossary = {}
     context: HtmlContext | None = None
     engine: str | None = None
     extract_terms: bool = True

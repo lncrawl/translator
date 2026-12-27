@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -54,12 +54,22 @@ class ConfigStore:
 
     async def apply(self, new_config: AppConfig) -> None:
         """Swap in ``new_config`` atomically and persist it."""
-        await self.run(self._apply(new_config))
+        await self.update(lambda _: new_config)
 
-    async def _apply(self, new_config: AppConfig) -> None:
+    async def update(self, build: Callable[[AppConfig], AppConfig]) -> AppConfig:
+        """Derive the next config from the live one and swap it in.
+
+        ``build`` runs under the mutation lock, so two edits cannot both start
+        from the same config and have the later one undo the earlier. It runs
+        on the store's loop: keep it synchronous and quick.
+        """
+        return await self.run(self._update(build))
+
+    async def _update(self, build: Callable[[AppConfig], AppConfig]) -> AppConfig:
         if self._lock is None:
             self._lock = asyncio.Lock()
         async with self._lock:
+            new_config = build(self.config)
             validate_config(new_config)
             new_router = build_router(new_config)
             old_router = self.router
@@ -73,6 +83,7 @@ class ConfigStore:
             task = asyncio.create_task(self._retire(old_router))
             self._retired.add(task)
             task.add_done_callback(self._retired.discard)
+            return new_config
 
     @staticmethod
     async def _retire(router: Router) -> None:

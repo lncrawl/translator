@@ -15,7 +15,7 @@ import httpx
 
 from .base import Engine, EngineError, ErrorKind, ResolvedEngine
 
-# How much of an error body to keep in the message.
+# How much of an error body to keep for the log.
 _DETAIL_CHARS = 300
 
 
@@ -54,9 +54,19 @@ class HttpEngine(Engine):
     def malformed(self, what: str = "translate response") -> EngineError:
         return EngineError(f"{self.id}: malformed {what}", ErrorKind.TRANSIENT)
 
-    def detail(self, response: httpx.Response) -> str:
-        return (
-            f"{self.id}: HTTP {response.status_code}: {response.text[:_DETAIL_CHARS]}"
+    def status_error(
+        self,
+        response: httpx.Response,
+        kind: ErrorKind,
+        retry_after_seconds: int | None = None,
+    ) -> EngineError:
+        """An error for a non-200 response: the status is public, the body is
+        kept for the log."""
+        return EngineError(
+            f"{self.id}: HTTP {response.status_code}",
+            kind,
+            retry_after_seconds,
+            detail=response.text[:_DETAIL_CHARS],
         )
 
     def classify_http_error(self, response: httpx.Response) -> EngineError:
@@ -65,8 +75,8 @@ class HttpEngine(Engine):
         quota or auth codes override and fall back to ``super()``."""
         status = response.status_code
         if status == 429 or status >= 500:
-            return EngineError(self.detail(response), ErrorKind.TRANSIENT)
-        return EngineError(self.detail(response), ErrorKind.FATAL)
+            return self.status_error(response, ErrorKind.TRANSIENT)
+        return self.status_error(response, ErrorKind.FATAL)
 
     def expect_count(self, results: list[str], expected: int) -> list[str]:
         """Guard the invariant every batch API must hold: one translation per

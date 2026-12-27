@@ -42,18 +42,21 @@ async def replace_config(payload: AppConfig, store: StoreDep) -> AppConfig:
     """Replace the whole config. Secret placeholders (as returned by
     ``GET /config``) resolve to the currently stored secrets, so a redacted
     config round-trips without touching them. Responses are redacted."""
-    resolved = resolve_config_secrets(payload, store.config)
-    # Same 422 path as every other mutation; store.apply would raise from
-    # deeper down and surface as a 500.
-    await store.apply(validated_config(resolved.model_dump()))
-    return redact_config(resolved)
+
+    def build(current: AppConfig) -> AppConfig:
+        resolved = resolve_config_secrets(payload, current)
+        # Same 422 path as every other mutation; the store would raise from
+        # deeper down and surface as a 500.
+        return validated_config(resolved.model_dump())
+
+    return redact_config(await store.update(build))
 
 
 @router.put("/config/failure-policy")
 async def update_failure_policy(
     payload: FailurePolicy, store: StoreDep
 ) -> FailurePolicy:
-    def edit(data: dict[str, Any]) -> None:
+    def edit(current: AppConfig, data: dict[str, Any]) -> None:
         data["failure_policy"] = payload.model_dump()
 
     await apply_edit(store, edit)
@@ -62,7 +65,7 @@ async def update_failure_policy(
 
 @router.put("/routing")
 async def replace_routing(payload: RoutingConfig, store: StoreDep) -> RoutingConfig:
-    def edit(data: dict[str, Any]) -> None:
+    def edit(current: AppConfig, data: dict[str, Any]) -> None:
         data["routing"] = payload.model_dump()
 
     await apply_edit(store, edit)

@@ -99,7 +99,10 @@ text and secrecy. Credentials are just settings fields declared with
 inputs all derive from them. Declare every settings field with `setting()` or
 `credential()` — both require an explicit `secret=`, and the registry refuses
 to import if one is missing, because an unmarked token would be readable
-through `GET /config`.
+through `GET /config`. A field that decides where the credentials are sent (an
+endpoint URL) also takes `endpoint=True`: the API then refuses to change it
+while keeping a stored secret, which is what stops a saved key from being aimed
+at someone else's host.
 
 The dashboard renders every provider, engine and policy form from
 `GET /schema`, generated from these models, so a new field needs no JavaScript

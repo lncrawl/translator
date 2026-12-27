@@ -27,19 +27,29 @@ jobs:
     steps:
       - name: Resolve tag
         id: tag
+        # Typed input and ref names reach the script through the environment,
+        # never pasted into it.
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "name=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
           else
-            echo "name=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            tag="$GITHUB_REF_NAME"
           fi
+          if ! printf '%s' "$tag" | grep -qE '^v[0-9A-Za-z.+-]+$'; then
+            echo "::error::Not a version tag: $tag"
+            exit 1
+          fi
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.name }}
 
       # setup-uv stopped publishing floating major tags after v7 — pin exact.
-      - uses: astral-sh/setup-uv@v8.3.2
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           python-version: "3.12"
 
@@ -48,7 +58,7 @@ jobs:
 
       - name: Verify tag matches package version
         run: |
-          tag="${{ steps.tag.outputs.name }}"
+          tag="$TAG"
           tag_version="${tag#v}"
           pkg_version="$(uv version | awk '{print $NF}')"
           echo "tag=$tag_version package=$pkg_version"
@@ -65,7 +75,7 @@ jobs:
 
       - name: Extract changelog notes
         run: |
-          tag="${{ steps.tag.outputs.name }}"
+          tag="$TAG"
           version="${tag#v}"
           awk -v ver="$version" '
             $0 ~ "^## \\[" ver "\\]" { capture = 1; next }
@@ -83,7 +93,7 @@ jobs:
       - name: Detect pre-release
         id: meta
         run: |
-          tag="${{ steps.tag.outputs.name }}"
+          tag="$TAG"
           version="${tag#v}"
           if echo "$version" | grep -qE '[0-9](a|b|rc)[0-9]+|\.dev[0-9]+'; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -92,7 +102,7 @@ jobs:
           fi
 
       - name: GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: ${{ steps.tag.outputs.name }}
@@ -105,7 +115,7 @@ jobs:
       - name: Trigger publish workflow
         run: |
           gh workflow run publish.yml \
-            --repo "${{ github.repository }}" \
-            --field tag="${{ steps.tag.outputs.name }}"
+            --repo "$GITHUB_REPOSITORY" \
+            --field tag="$TAG"
         env:
           GH_TOKEN: ${{ secrets.LNCRAWL_PAT }}

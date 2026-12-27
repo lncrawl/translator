@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Security
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.security import HTTPBasic, HTTPBearer
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from .. import __version__
 from ..config import AppConfig, load_config, resolve_config_path
@@ -23,11 +22,17 @@ from ..core import Router, build_router
 from ..core.store import ConfigStore
 from . import routes
 from .handlers import install_error_handlers
-from .middleware import ForwardedPrefixMiddleware, limit_body_size
+from .middleware import (
+    BearerTokenMiddleware,
+    BodyLimitMiddleware,
+    HostGuardMiddleware,
+)
 
 logger = logging.getLogger(__name__)
 
 LOG_LEVEL_ENV = "LOG_LEVEL"
+API_TOKEN_ENV = "TRANSLATOR_API_TOKEN"
+ALLOWED_HOSTS_ENV = "TRANSLATOR_ALLOWED_HOSTS"
 
 OPENAPI_TAGS = [
     {"name": "translation", "description": "Translate and detect language"},
@@ -69,12 +74,26 @@ def _build_store(
     )
 
 
+def api_token_from_env() -> str | None:
+    """$TRANSLATOR_API_TOKEN, or ``None`` when it is unset or blank."""
+    return os.environ.get(API_TOKEN_ENV, "").strip() or None
+
+
+def allowed_hosts_from_env() -> list[str]:
+    """Extra host names from $TRANSLATOR_ALLOWED_HOSTS (comma-separated;
+    ``*`` accepts any). Empty still turns the host check on: it then accepts
+    only the names no outsider can claim."""
+    return [h.strip() for h in os.environ.get(ALLOWED_HOSTS_ENV, "").split(",")]
+
+
 def create_app(
     config: AppConfig | None = None,
     engine_router: Router | None = None,
     config_path: str | Path | None = None,
     store: ConfigStore | None = None,
     auth: bool = False,
+    api_token: str | None = None,
+    allowed_hosts: Iterable[str] | None = None,
 ) -> FastAPI:
     """Build the app. When ``config`` is given explicitly (tests), runtime
     config changes are not persisted unless ``config_path`` is also given.
@@ -84,9 +103,23 @@ def create_app(
     owns the store's lifecycle — the app will not close it. Mounted sub-app
     lifespans never run under Starlette, so nothing here may depend on one.
 
-    ``auth`` declares an HTTPBearer scheme so the docs show an Authorize button
-    and clients send a Bearer token; it is not enforced here (the app has no
-    user model) — a mounting host is expected to verify the token.
+    The app has no user model. Two ways to keep strangers out:
+
+    - ``api_token`` makes the app itself require that Bearer token on every
+      route but the dashboard shell, its assets, the docs and ``/health``.
+      This is what the standalone server uses.
+    - ``auth`` only declares the Bearer scheme, so the docs show an Authorize
+      button and clients send a token; a mounting host is expected to verify
+      it before the request gets here.
+
+    ``allowed_hosts`` turns on the ``Host`` check against DNS rebinding and
+    names the extra hosts to accept (see ``HostGuardMiddleware``). ``None``
+    leaves it off, for a mounting host that does its own.
+
+    The app never reads a forwarded prefix from request headers: a client
+    could use one to make the router see a different path than the one an
+    auth gate in front of it approved. Behind a prefix-stripping proxy, set
+    the prefix with uvicorn's ``--root-path`` instead.
     """
     caller_store = store
     active_store = caller_store or _build_store(config, engine_router, config_path)
@@ -97,9 +130,9 @@ def create_app(
         if caller_store is None:  # we built it, so we own closing it
             await active_store.close()
 
-    # Declared, not enforced: adds the Authorize button
+    # Declared for the docs; enforcement is the middleware's or the host's.
     dependencies = []
-    if auth:
+    if auth or api_token:
         dependencies += [
             Security(HTTPBasic(auto_error=False)),
             Security(HTTPBearer(auto_error=False)),
@@ -112,9 +145,13 @@ def create_app(
         dependencies=dependencies,
         openapi_tags=OPENAPI_TAGS,
     )
+    # Outermost last: host, then token, then body size, then compression.
     app.add_middleware(GZipMiddleware, minimum_size=1024)
-    app.add_middleware(ForwardedPrefixMiddleware)
-    app.add_middleware(BaseHTTPMiddleware, dispatch=limit_body_size)
+    app.add_middleware(BodyLimitMiddleware)
+    if api_token:
+        app.add_middleware(BearerTokenMiddleware, token=api_token)
+    if allowed_hosts is not None:
+        app.add_middleware(HostGuardMiddleware, allowed=list(allowed_hosts))
 
     app.state.store = active_store
     routes.mount_static(app)

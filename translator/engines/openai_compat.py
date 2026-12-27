@@ -42,6 +42,7 @@ class OpenAIProviderSettings(ProviderSettings):
         secret=False,
         default=...,  # mandatory: there is no sensible endpoint to guess
         description="Root of the OpenAI-compatible API, e.g. https://host/v1",
+        endpoint=True,
         min_length=1,
     )
     api_key: str | None = credential(
@@ -112,14 +113,12 @@ class OpenAICompatEngine(HttpEngine):
         if status == 429:
             retry_after = _parse_retry_after(response)
             if retry_after is not None and retry_after <= _THROTTLE_CUTOFF_SECONDS:
-                return EngineError(self.detail(response), ErrorKind.TRANSIENT)
-            return EngineError(
-                self.detail(response), ErrorKind.QUOTA, retry_after_seconds=retry_after
-            )
+                return self.status_error(response, ErrorKind.TRANSIENT)
+            return self.status_error(response, ErrorKind.QUOTA, retry_after)
         if status == 402:
-            return EngineError(self.detail(response), ErrorKind.QUOTA)
+            return self.status_error(response, ErrorKind.QUOTA)
         if status == 408:
-            return EngineError(self.detail(response), ErrorKind.TRANSIENT)
+            return self.status_error(response, ErrorKind.TRANSIENT)
         return super().classify_http_error(response)
 
     async def translate_segments(

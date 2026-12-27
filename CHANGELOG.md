@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-27
+
+### Security
+
+- **The mounted app no longer reads `X-Forwarded-Prefix`.** Any client could send it to make the router match a different path than the one a host's auth gate had approved, which let unauthenticated callers read `GET /config`, `/engines` and `/schema` through a gate that leaves `/static/` open. Behind a prefix-stripping proxy, use uvicorn's `--root-path`.
+- **A stored key stays with its endpoint.** Changing a provider's `base_url` or `kind` is refused with `422 secret_required` unless the request sends the key again or clears it. Before, whoever could edit the config could point a provider at their own host and receive the saved key.
+- **Translated HTML is cut down to the markup of its source.** Tags and attributes the source does not have are removed from an engine's reply and counted in `warnings`, so a steered model or a dishonest provider cannot hand a caller a script or an event handler.
+- **Engine errors no longer return the provider's response body**, only its status. The body is in the log. With a configurable endpoint it could be used to read pages inside the network.
+- **The request body limit also counts bodies sent without a `Content-Length`.** A chunked request used to pass it.
+- `config.yml` is written readable by its owner only.
+
+### Added
+
+- `TRANSLATOR_API_TOKEN`: when set, every API call needs `Authorization: Bearer <token>`. The dashboard takes it as `/#token=<token>` and keeps it for the tab. `create_app(api_token=...)` does the same for an embedding host.
+- `TRANSLATOR_ALLOWED_HOSTS`, and `create_app(allowed_hosts=...)`: the host names the service answers to.
+
+### Changed
+
+- **The standalone server checks the `Host` header.** IP addresses, `localhost` and single-label names are always accepted; any other name must be listed in `TRANSLATOR_ALLOWED_HOSTS` (`*` accepts all). A deployment reached under a domain name needs that variable set after upgrading.
+- A request may carry at most 50,000 glossary terms.
+- Config edits made at the same moment no longer undo each other.
+- GitHub Actions from third parties are pinned to commits, and workflow inputs reach scripts through the environment.
+
 ## [0.3.2] - 2026-12-27
 
 ### Changed

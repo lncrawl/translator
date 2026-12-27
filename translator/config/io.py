@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_CONFIG_PATH = "config.yml"
 CONFIG_PATH_ENV = "TRANSLATOR_CONFIG"
+PRIVATE_MODE = 0o600
 
 
 def resolve_config_path(path: str | Path | None = None) -> Path:
@@ -52,7 +54,8 @@ def save_config(config: AppConfig, path: str | Path) -> None:
     filesystem allows.
 
     Only what differs from the built-in defaults is written, so the file stays
-    small and defaults keep flowing in on load. Falls back to an in-place write
+    small and defaults keep flowing in on load. The file is readable by its
+    owner alone, where the platform has such a thing. Falls back to an in-place write
     when rename fails — e.g. a Docker single-file bind mount, where the target
     cannot be replaced (EBUSY).
     """
@@ -60,8 +63,18 @@ def save_config(config: AppConfig, path: str | Path) -> None:
     text = yaml.safe_dump(build_overlay(config), sort_keys=False, allow_unicode=True)
     tmp = resolved.with_name(resolved.name + ".tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
+        tmp.unlink(missing_ok=True)  # a leftover would keep its old mode
+        _write_private(tmp, text)
         tmp.replace(resolved)
     except OSError:
         tmp.unlink(missing_ok=True)
-        resolved.write_text(text, encoding="utf-8")
+        with contextlib.suppress(OSError):
+            resolved.chmod(PRIVATE_MODE)
+        _write_private(resolved, text)
+
+
+def _write_private(path: Path, text: str) -> None:
+    """Write ``text`` to a file only its owner can read: it holds API keys."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_MODE)
+    with os.fdopen(fd, "w", encoding="utf-8") as fp:
+        fp.write(text)

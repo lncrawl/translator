@@ -109,6 +109,15 @@ def secret_keys(model: type[Settings]) -> set[str]:
     }
 
 
+def endpoint_keys(model: type[Settings]) -> set[str]:
+    """Declared fields of ``model`` that decide where credentials are sent."""
+    return {
+        name
+        for name in model.model_fields
+        if field_flag(model, name, "endpoint") is True
+    }
+
+
 # -- resolution ----------------------------------------------------------------
 
 

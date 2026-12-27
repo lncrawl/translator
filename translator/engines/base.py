@@ -91,6 +91,7 @@ def setting(
     secret: bool,
     default: Any = None,
     description: str | None = None,
+    endpoint: bool = False,
     **kwargs: Any,
 ) -> Any:
     """Declare a plain (non-credential) settings field.
@@ -104,13 +105,20 @@ def setting(
     forgotten marker would silently expose a token through ``GET /config``.
     Requiring it here, plus the registry's import-time check, makes that
     impossible to get wrong quietly.
+
+    ``endpoint`` marks a field that decides where the provider's credentials
+    are sent. A stored secret never follows a change to one: the API asks for
+    it again, so nobody can aim a saved key at a host of their own.
     """
     if "default_factory" not in kwargs:
         kwargs["default"] = default
+    extra: dict[str, Any] = {"secret": secret}
+    if endpoint:
+        extra["endpoint"] = True
     return Field(
         title=label,
         description=description,
-        json_schema_extra={"secret": secret},
+        json_schema_extra=extra,
         **kwargs,
     )
 
@@ -292,15 +300,29 @@ class HtmlResult:
 
 
 class EngineError(Exception):
+    """``message`` may reach API callers; ``detail`` is for the log only.
+
+    What an upstream host answered goes in ``detail``: the endpoint is
+    configurable, so echoing its response would let a caller read whatever a
+    host inside the network returns.
+    """
+
     def __init__(
         self,
         message: str,
         kind: ErrorKind,
         retry_after_seconds: int | None = None,
+        *,
+        detail: str | None = None,
     ) -> None:
         super().__init__(message)
         self.kind = kind
         self.retry_after_seconds = retry_after_seconds
+        self.detail = detail
+
+    @property
+    def log_message(self) -> str:
+        return f"{self}: {self.detail}" if self.detail else str(self)
 
 
 class Engine(abc.ABC):

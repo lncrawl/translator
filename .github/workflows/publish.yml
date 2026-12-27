@@ -22,7 +22,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       # setup-uv stopped publishing floating major tags after v7 — pin exact.
-      - uses: astral-sh/setup-uv@v8.3.2
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
           python-version: "3.11"
 
@@ -33,4 +33,4 @@ jobs:
         run: uvx twine check dist/*
 
       - name: Publish to PyPI (trusted publishing)
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

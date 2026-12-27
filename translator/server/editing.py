@@ -2,8 +2,8 @@
 
 Every mutation follows the same shape: dump the live config, change the one
 thing the route is about, revalidate the result *as a whole*, then apply it
-atomically through the store (which also persists it). Routes describe the
-edit; this module owns the transaction.
+through the store (which also persists it), all under the store's mutation
+lock. Routes describe the edit; this module owns the transaction.
 """
 
 from __future__ import annotations
@@ -66,12 +66,21 @@ def merge_patch(
     entry["settings"] = merged
 
 
-async def apply_edit(
-    store: ConfigStore, edit: Callable[[dict[str, Any]], None]
-) -> AppConfig:
-    """Run ``edit`` over a copy of the live config and apply the result."""
-    data = store.config.model_dump()
-    edit(data)
-    new_config = validated_config(data)
-    await store.apply(new_config)
-    return new_config
+Edit = Callable[[AppConfig, dict[str, Any]], None]
+
+
+async def apply_edit(store: ConfigStore, edit: Edit) -> AppConfig:
+    """Run ``edit`` over a copy of the live config and apply the result.
+
+    ``edit`` gets the live config and its dump, and changes the dump. It runs
+    under the store's mutation lock, so everything a route decides from the
+    live config (does the entry exist, which secrets are stored) belongs
+    inside it: read outside, it could be stale by the time the edit lands.
+    """
+
+    def build(current: AppConfig) -> AppConfig:
+        data = current.model_dump()
+        edit(current, data)
+        return validated_config(data)
+
+    return await store.update(build)

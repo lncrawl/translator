@@ -258,7 +258,7 @@ class Router:
                 "provider %s quota exhausted (via engine %s): %s",
                 runtime.provider.id,
                 runtime.engine.id,
-                exc,
+                exc.log_message,
             )
             return True
         runtime.consecutive_failures += 1
@@ -271,10 +271,10 @@ class Router:
                 runtime.engine.id,
                 runtime.policy.cooldown_seconds,
                 runtime.consecutive_failures,
-                exc,
+                exc.log_message,
             )
         else:
-            logger.warning("engine %s failed: %s", runtime.engine.id, exc)
+            logger.warning("engine %s failed: %s", runtime.engine.id, exc.log_message)
         return False
 
     async def _run_on_engine(
@@ -296,7 +296,7 @@ class Router:
                         runtime.engine.id,
                         attempt + 1,
                         attempts,
-                        exc,
+                        exc.log_message,
                     )
                 finally:
                     runtime.provider.active_requests -= 1

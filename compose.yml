@@ -5,6 +5,9 @@ services:
     image: ghcr.io/lncrawl/translator:latest
     build: .
     ports:
+      # Published on every interface, which Docker opens even behind a host
+      # firewall: set TRANSLATOR_API_TOKEN unless only trusted machines can
+      # reach this one.
       - "8184:8184"
     volumes:
       # Holds config.yml; bind-mount a directory over /data to
@@ -12,6 +15,10 @@ services:
       - translator-data:/data
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Bearer token every API call must carry; unset leaves the API open.
+      - TRANSLATOR_API_TOKEN=${TRANSLATOR_API_TOKEN:-}
+      # Extra host names the service answers to, comma-separated.
+      - TRANSLATOR_ALLOWED_HOSTS=${TRANSLATOR_ALLOWED_HOSTS:-}
     restart: unless-stopped
 
 volumes:

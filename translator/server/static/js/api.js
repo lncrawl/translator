@@ -1,8 +1,22 @@
-// When embedded behind an auth proxy, the host passes an admin token in the URL
-// fragment (never sent to the server). Capture it once, send it as a Bearer
-// header, and clear it from the URL so it doesn't linger in history.
-const AUTH_TOKEN = new URLSearchParams(location.hash.slice(1)).get("token");
-if (AUTH_TOKEN) {
+// The API token arrives in the URL fragment (never sent to the server): from
+// the host when embedded behind an auth gate, or typed by the owner of a
+// standalone server as /#token=... Capture it, send it as a Bearer header, and
+// clear it from the URL so it doesn't linger in history. It is kept for the
+// tab's lifetime so a reload keeps working.
+const TOKEN_KEY = "translator.token";
+
+function readToken() {
+  const given = new URLSearchParams(location.hash.slice(1)).get("token");
+  try {
+    if (given) sessionStorage.setItem(TOKEN_KEY, given);
+    return given || sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return given; // storage blocked: the token lasts until the next reload
+  }
+}
+
+const AUTH_TOKEN = readToken();
+if (location.hash.includes("token=")) {
   history.replaceState(null, "", location.pathname + location.search);
 }
 

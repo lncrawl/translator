@@ -153,9 +153,9 @@ class BingEngine(HttpEngine):
         status = response.status_code
         if status == 401:  # token expired mid-flight; drop it and retry
             self._token_expiry = float("-inf")
-            return EngineError(self.detail(response), ErrorKind.TRANSIENT)
+            return self.status_error(response, ErrorKind.TRANSIENT)
         if status == 429:
-            return EngineError(self.detail(response), ErrorKind.QUOTA)
+            return self.status_error(response, ErrorKind.QUOTA)
         return super().classify_http_error(response)
 
     async def translate_segments(

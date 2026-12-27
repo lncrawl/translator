@@ -120,10 +120,8 @@ class DeepLEngine(HttpEngine):
 
     def classify_http_error(self, response: httpx.Response) -> EngineError:
         if response.status_code == 456:  # monthly character quota exceeded
-            return EngineError(
-                self.detail(response),
-                ErrorKind.QUOTA,
-                retry_after_seconds=_seconds_until_next_month(),
+            return self.status_error(
+                response, ErrorKind.QUOTA, _seconds_until_next_month()
             )
         return super().classify_http_error(response)
 

@@ -66,11 +66,13 @@ def list_engines(config: ConfigDep, engine_router: RouterDep) -> EnginesResponse
 
 @router.post("/engines", status_code=201)
 async def create_engine(payload: EngineConfig, store: StoreDep) -> EngineConfig:
-    if store.config.engine(payload.id) is not None:
-        raise ApiError(409, "engine_exists", f"engine {payload.id!r} exists")
-    # A new engine has no stored secrets, so placeholders are dropped.
-    entry = resolve_entry_secrets(payload.model_dump(), None)
-    new_config = await apply_edit(store, lambda data: data["engines"].append(entry))
+    def edit(current: AppConfig, data: dict[str, Any]) -> None:
+        if current.engine(payload.id) is not None:
+            raise ApiError(409, "engine_exists", f"engine {payload.id!r} exists")
+        # A new engine has no stored secrets, so placeholders are dropped.
+        data["engines"].append(resolve_entry_secrets(payload.model_dump(), None))
+
+    new_config = await apply_edit(store, edit)
     created = new_config.engine(payload.id)
     assert created is not None
     return _redacted(new_config, created)
@@ -80,13 +82,14 @@ async def create_engine(payload: EngineConfig, store: StoreDep) -> EngineConfig:
 async def update_engine(
     engine_id: str, payload: EnginePatch, store: StoreDep
 ) -> EngineConfig:
-    stored = store.config.engine(engine_id)
-    if stored is None:
-        raise ApiError(404, "not_found", f"unknown engine {engine_id!r}")
-    changes = resolve_entry_secrets(payload.model_dump(exclude_unset=True), stored)
-    keep = _surviving_settings(store.config, stored, changes.get("provider"))
+    incoming = payload.model_dump(exclude_unset=True)
 
-    def edit(data: dict[str, Any]) -> None:
+    def edit(current: AppConfig, data: dict[str, Any]) -> None:
+        stored = current.engine(engine_id)
+        if stored is None:
+            raise ApiError(404, "not_found", f"unknown engine {engine_id!r}")
+        changes = resolve_entry_secrets(incoming, stored)
+        keep = _surviving_settings(current, stored, changes.get("provider"))
         for entry in data["engines"]:
             if entry["id"] == engine_id:
                 merge_patch(entry, changes, keep=keep)
@@ -123,10 +126,10 @@ def _redacted(config: AppConfig, engine: EngineConfig) -> EngineConfig:
 @router.delete("/engines/{engine_id:path}", status_code=204)
 async def delete_engine(engine_id: str, store: StoreDep) -> Response:
     """Remove an engine; it is also stripped from all routing lanes."""
-    if store.config.engine(engine_id) is None:
-        raise ApiError(404, "not_found", f"unknown engine {engine_id!r}")
 
-    def edit(data: dict[str, Any]) -> None:
+    def edit(current: AppConfig, data: dict[str, Any]) -> None:
+        if current.engine(engine_id) is None:
+            raise ApiError(404, "not_found", f"unknown engine {engine_id!r}")
         data["engines"] = [e for e in data["engines"] if e["id"] != engine_id]
         for lane in LANE_NAMES:
             data["routing"][lane] = [i for i in data["routing"][lane] if i != engine_id]

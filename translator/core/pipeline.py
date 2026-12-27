@@ -8,6 +8,8 @@ what to do when one fails.
 
 from __future__ import annotations
 
+import asyncio
+
 from ..engines import Engine, EngineError, ErrorKind, HtmlResult, HtmlSupport
 from ..schemas import (
     HtmlContext,
@@ -18,7 +20,7 @@ from ..schemas import (
 )
 from ..text.detect import detect_language
 from ..text.glossary import filter_glossary
-from ..text.html import chunk_html, extract_segments, strip_text
+from ..text.html import chunk_html, extract_segments, sanitize_output, strip_text
 from .router import Router
 
 # Assumed context budget for an engine that declares none.
@@ -44,13 +46,29 @@ def resolve_source_lang(
     return detection.language, detection.language
 
 
-async def translate_text(
-    router: Router, request: TranslateTextRequest
-) -> TranslateTextResponse:
+Prepared = tuple[str | None, str | None, dict[str, str]]
+
+
+def _prepare_text(request: TranslateTextRequest) -> Prepared:
+    """(source lang, detected lang, glossary) for a text request. Parsing,
+    detection and the glossary search are CPU work on caller-sized input, so
+    the entry points run this off the event loop."""
     source_lang, detected = resolve_source_lang(
         request.source_lang, "\n".join(request.texts[:DETECT_SAMPLE_TEXTS])
     )
-    glossary = filter_glossary(request.glossary, request.texts)
+    return source_lang, detected, filter_glossary(request.glossary, request.texts)
+
+
+def _prepare_html(request: TranslateHtmlRequest) -> Prepared:
+    text = strip_text(request.html)
+    source_lang, detected = resolve_source_lang(request.source_lang, text)
+    return source_lang, detected, filter_glossary(request.glossary, [text])
+
+
+async def translate_text(
+    router: Router, request: TranslateTextRequest
+) -> TranslateTextResponse:
+    source_lang, detected, glossary = await asyncio.to_thread(_prepare_text, request)
 
     async def fn(engine: Engine) -> list[str]:
         return await engine.translate_segments(
@@ -78,9 +96,7 @@ async def translate_text(
 async def translate_html(
     router: Router, request: TranslateHtmlRequest
 ) -> TranslateHtmlResponse:
-    text = strip_text(request.html)
-    source_lang, detected = resolve_source_lang(request.source_lang, text)
-    glossary = filter_glossary(request.glossary, [text])
+    source_lang, detected, glossary = await asyncio.to_thread(_prepare_html, request)
 
     async def fn(engine: Engine) -> HtmlResult:
         if engine.capabilities.html is HtmlSupport.NONE:
@@ -105,14 +121,21 @@ async def translate_html(
         source_lang=source_lang,
         target_lang=request.target_lang,
     )
+    html, removed = await asyncio.to_thread(sanitize_output, request.html, result.html)
+    warnings = list(result.warnings)
+    if removed:
+        warnings.append(
+            f"removed {removed} pieces of markup the source does not have"
+            " from the engine output"
+        )
     return TranslateHtmlResponse(
-        html=result.html,
+        html=html,
         detected_source_lang=detected,
         engine=engine_id,
         new_terms={
             k: v for k, v in result.new_terms.items() if k not in request.glossary
         },
-        warnings=result.warnings,
+        warnings=warnings,
     )
 
 
@@ -132,7 +155,7 @@ async def translate_in_chunks(
     """Split the chapter to fit the engine's context and translate the pieces
     in order, carrying the glossary and the tail of each translation forward so
     later chunks stay consistent with earlier ones."""
-    chunks = chunk_html(request.html, _chunk_budget(engine))
+    chunks = await asyncio.to_thread(chunk_html, request.html, _chunk_budget(engine))
     warnings: list[str] = []
     if len(chunks) > 1:
         warnings.append(f"chapter split into {len(chunks)} chunks")

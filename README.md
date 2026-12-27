@@ -71,8 +71,9 @@ engines enable instantly, no restart needed.
 | `POST /translate/html` | One chapter per call — glossary in, new terms out. |
 | `GET /config` + CRUD on `/providers`, `/engines`, `/routing` | Runtime config; changes apply atomically and persist to `config.yml`. |
 
-> ⚠️ The API is **unauthenticated by design** — run it on localhost or a private network
-> only (see the [deployment guide](https://github.com/lncrawl/translator/blob/main/docs/deployment.md)).
+> ⚠️ The API is **open unless you set `TRANSLATOR_API_TOKEN`**. The compose file publishes
+> it on every interface; set the token wherever untrusted machines can reach the port (see the
+> [deployment guide](https://github.com/lncrawl/translator/blob/main/docs/deployment.md#security)).
 
 ---
 
@@ -131,7 +132,8 @@ When the host authenticates the mount, pass `create_app(auth=True)`: the OpenAPI
 declares HTTPBasic **and** HTTPBearer schemes (so the docs' _Authorize_ button works), and
 the dashboard reads an admin token from the page's URL fragment (`#token=…`) and sends it
 as a Bearer header. The schemes are only _declared_ here — the host still verifies the
-credential.
+credential. Gate on the path the mounted app will route: it ignores `X-Forwarded-Prefix`,
+so a client cannot make it read a request as a different path than the one you approved.
 
 ---
 
