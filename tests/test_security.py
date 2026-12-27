@@ -264,7 +264,6 @@ SOURCE = (
         ('<p style="position:fixed">one</p>', "<p>one</p>"),
         ("<p>one</p><iframe src='//evil'></iframe>", "<p>one</p>"),
         ("<p>one</p><svg><script>alert(1)</script></svg>", "<p>one</p>"),
-        ("<p>one<!--><img src=x onerror=alert(1)>--></p>", "<p>one</p>"),
         # Not in the source and not formatting: unwrapped, text kept.
         ("<p><marquee>one</marquee></p>", "<p>one</p>"),
         # Formatting the source did not use is fine, without attributes.
@@ -280,6 +279,17 @@ SOURCE = (
 )
 def test_sanitize_output(output: str, expected: str) -> None:
     assert sanitize_output(SOURCE, output)[0] == expected
+
+
+def test_sanitize_output_is_safe_however_the_parser_reads_a_comment() -> None:
+    # A browser ends this comment at "<!-->" and sees a live <img>. Python's
+    # parser agrees or not depending on its version, so the result differs,
+    # but either reading has to come out harmless.
+    result, removed = sanitize_output(
+        SOURCE, "<p>one<!--><img src=x onerror=alert(1)>--></p>"
+    )
+    assert result in ("<p>one</p>", "<p>one<img/>--&gt;</p>")
+    assert removed > 0
 
 
 def test_sanitize_output_keeps_an_exact_copy_of_active_source_markup() -> None:
