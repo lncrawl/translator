@@ -7,9 +7,11 @@ engine over these segments lives in ``translator.core.pipeline``.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from typing import Any
 
 from bs4 import BeautifulSoup, Tag
-from bs4.element import NavigableString, PreformattedString
+from bs4.element import NavigableString, PageElement, PreformattedString
 
 # Tags whose text content must never be translated.
 SKIP_TAGS = {"script", "style", "code", "pre"}
@@ -80,24 +82,75 @@ def chunk_html(html: str, max_tokens: int) -> list[str]:
     return chunks
 
 
-def _is_translatable(node: NavigableString) -> bool:
-    for parent in node.parents:
-        if not isinstance(parent, Tag):
-            continue
-        if parent.name in SKIP_TAGS or parent.get("translate") == "no":
-            return False
-    return True
-
-
 def extract_segments(html: str) -> tuple[BeautifulSoup, list[NavigableString]]:
-    """Parse HTML and return the tree plus its translatable text nodes."""
+    """Parse HTML and return the tree plus its translatable text nodes.
+
+    One walk from the top, carrying "inside something not to translate" down.
+    Asking each text node for its ancestors instead costs the nesting depth per
+    node, and a small page of deeply nested tags then takes minutes.
+    """
     soup = BeautifulSoup(html, "html.parser")
-    nodes = [
-        node
-        for node in soup.find_all(string=True)
-        if node.strip() and _is_translatable(node)
-    ]
+    nodes: list[NavigableString] = []
+    stack: list[tuple[Iterator[PageElement], bool]] = [(iter(soup.contents), False)]
+    while stack:
+        children, blocked = stack[-1]
+        child = next(children, None)
+        if child is None:
+            stack.pop()
+        elif isinstance(child, Tag):
+            skip = child.name in SKIP_TAGS or child.get("translate") == "no"
+            stack.append((iter(child.contents), blocked or skip))
+        elif isinstance(child, PreformattedString):
+            pass  # a comment or a doctype is not prose
+        elif isinstance(child, NavigableString) and not blocked and child.strip():
+            nodes.append(child)
     return soup, nodes
+
+
+def _tag_markup(
+    soup: BeautifulSoup, name: str, attrs: dict[str, Any]
+) -> tuple[str, str]:
+    """The opening and closing markup of a tag, as the parser's own serializer
+    writes them. A void element has no closing part."""
+    shell = str(soup.new_tag(name, attrs=attrs))
+    closing = f"</{name}>"
+    if shell.endswith(closing):
+        return shell[: -len(closing)], closing
+    return shell, ""
+
+
+def inject_segments(
+    soup: BeautifulSoup, nodes: list[NavigableString], texts: list[str]
+) -> str:
+    """The markup of *soup* with each of *nodes* replaced by its translation.
+
+    Written out in one walk and the tree left alone: replacing a node in place
+    searches its parent's children for it, which is quadratic in a paragraph
+    of many pieces.
+    """
+    replaced = {id(node): text for node, text in zip(nodes, texts, strict=True)}
+    plain: dict[str, tuple[str, str]] = {}
+    parts: list[str] = []
+    stack: list[tuple[Iterator[PageElement], str]] = [(iter(soup.contents), "")]
+    while stack:
+        children, closing = stack[-1]
+        child = next(children, None)
+        if child is None:
+            parts.append(closing)
+            stack.pop()
+        elif isinstance(child, Tag):
+            if child.attrs:
+                markup = _tag_markup(soup, child.name, child.attrs)
+            else:
+                markup = plain.get(child.name) or _tag_markup(soup, child.name, {})
+                plain[child.name] = markup
+            parts.append(markup[0])
+            stack.append((iter(child.contents), markup[1]))
+        elif id(child) in replaced:
+            parts.append(NavigableString(replaced[id(child)]).output_ready())
+        elif isinstance(child, NavigableString):
+            parts.append(child.output_ready())
+    return "".join(parts)
 
 
 def _attributes(tag: Tag) -> dict[str, str]:
@@ -129,6 +182,11 @@ def sanitize_output(source_html: str, output: str) -> tuple[str, int]:
     The result is always re-serialized, so stray ``<`` in the reply come out
     escaped instead of being left for a browser to read differently. Returns
     the markup and how many things were removed.
+
+    The reply is read in one walk and written out as it goes, never edited in
+    place. Removing or unwrapping a node in the tree searches its parent for
+    it, and checking a tag's ancestors costs its depth, so a reply of a few
+    kilobytes of nested tags kept a core busy for minutes.
     """
     source = BeautifulSoup(source_html, "html.parser")
     known_tags = {tag.name for tag in source.find_all(True)}
@@ -143,33 +201,52 @@ def sanitize_output(source_html: str, output: str) -> tuple[str, int]:
 
     soup = BeautifulSoup(output, "html.parser")
     removed = 0
-    for node in soup.find_all(string=True):
-        if isinstance(node, PreformattedString):
-            node.extract()
-            removed += 1
-    kept_whole: set[int] = set()  # by identity: tags compare by content
-    for tag in soup.find_all(True):
-        if tag.decomposed or any(id(p) in kept_whole for p in tag.parents):
+    plain: dict[str, tuple[str, str]] = {}
+    parts: list[str] = []
+    stack: list[tuple[Iterator[PageElement], str]] = [(iter(soup.contents), "")]
+    while stack:
+        children, closing = stack[-1]
+        child = next(children, None)
+        if child is None:
+            parts.append(closing)
+            stack.pop()
             continue
-        if tag.name in ACTIVE_TAGS:
-            if str(tag) in verbatim:
-                kept_whole.add(id(tag))
+        if isinstance(child, PreformattedString):
+            removed += 1
+            continue
+        if isinstance(child, NavigableString):
+            parts.append(child.output_ready())
+            continue
+        if not isinstance(child, Tag):
+            continue
+        if child.name in ACTIVE_TAGS:
+            whole = str(child)
+            if whole in verbatim:
+                parts.append(whole)
             else:
-                tag.decompose()
                 removed += 1
             continue
-        if tag.name not in known_tags and tag.name not in FORMATTING_TAGS:
-            tag.unwrap()
+        if child.name not in known_tags and child.name not in FORMATTING_TAGS:
             removed += 1
+            stack.append((iter(child.contents), ""))  # unwrapped: its text stays
             continue
-        for name, value in _attributes(tag).items():
+        kept: dict[str, Any] = {}
+        for name, value in _attributes(child).items():
             if name.lower().startswith("on") or not (
-                (tag.name, name, value) in known_attrs
-                or (tag.name, name) in translatable
+                (child.name, name, value) in known_attrs
+                or (child.name, name) in translatable
             ):
-                del tag[name]
                 removed += 1
-    return str(soup), removed
+            else:
+                kept[name] = child.attrs[name]
+        if kept:
+            markup = _tag_markup(soup, child.name, kept)
+        else:
+            markup = plain.get(child.name) or _tag_markup(soup, child.name, {})
+            plain[child.name] = markup
+        parts.append(markup[0])
+        stack.append((iter(child.contents), markup[1]))
+    return "".join(parts), removed
 
 
 def repair_untagged_output(source_html: str, output: str) -> str | None:

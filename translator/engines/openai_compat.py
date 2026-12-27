@@ -113,7 +113,7 @@ class OpenAICompatEngine(HttpEngine):
         if status == 429:
             retry_after = _parse_retry_after(response)
             if retry_after is not None and retry_after <= _THROTTLE_CUTOFF_SECONDS:
-                return self.status_error(response, ErrorKind.TRANSIENT)
+                return self.status_error(response, ErrorKind.TRANSIENT, retry_after)
             return self.status_error(response, ErrorKind.QUOTA, retry_after)
         if status == 402:
             return self.status_error(response, ErrorKind.QUOTA)

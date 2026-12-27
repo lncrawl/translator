@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal, TypeVar
 
-from ..config import AppConfig
+from ..config import AppConfig, FailurePolicy
 from ..engines import (
     Engine,
     EngineError,
@@ -27,7 +27,7 @@ from ..engines import (
 )
 from ..engines import is_available as engine_is_available
 from ..errors import ApiError
-from .limits import EngineRuntime, ProviderRuntime, min_interval
+from .limits import EngineRuntime, ProviderRuntime, min_interval, retry_delay
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +109,15 @@ class Router:
         total = runtime.provider.max_concurrency
         free = max(0, total - runtime.provider.active_requests)
         return free, total
+
+    def policy(self, engine_id: str) -> FailurePolicy:
+        """The failure policy in force for an active engine."""
+        return self._runtimes[engine_id].policy
+
+    async def pace(self, engine_id: str) -> None:
+        """Wait for the provider's next request slot. ``run`` does this for the
+        first request of a call; a call that makes more does it for the rest."""
+        await self._runtimes[engine_id].provider.throttle()
 
     async def close(self) -> None:
         for runtime in self._runtimes.values():
@@ -290,7 +299,7 @@ class Router:
                 except EngineError as exc:
                     if exc.kind is not ErrorKind.TRANSIENT or attempt == attempts - 1:
                         raise
-                    delay = runtime.policy.backoff_base_seconds * (2**attempt)
+                    delay = retry_delay(runtime.policy, attempt, exc)
                     logger.info(
                         "engine %s transient error (attempt %d/%d): %s",
                         runtime.engine.id,

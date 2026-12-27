@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-27
+
+### Security
+
+- **A small page of deeply nested tags no longer keeps a core busy for minutes.** Cleaning an engine's reply, and reading the text out of a chapter, cost more the deeper the markup went: 140 KB of nested tags took over a minute and a half. Both now read the page in one pass, and the same page takes a fifth of a second.
+- **Terms an engine proposes are checked before they are returned.** A term must occur in the chapter's text, be a single line without markup, and stay within 64 characters for the source and 128 for the translation, and one reply gives 50 at most. A chapter written to steer a model could otherwise plant entries that the caller stores and sends with every later chapter.
+- **One chapter costs an engine 64 requests at most.** A chapter that needs more is refused for that engine and goes to the next one.
+
+### Fixed
+
+- **A short rate limit is waited out for as long as the provider asks.** The wait an OpenAI-compatible provider names in `Retry-After` was ignored, so the retries could be used up before the limit had passed.
+- **The requests per second or minute of a provider count every chunk of a split chapter**, and every retry of one. A chapter used to count once however many requests it took, so a few chapters at a time went over the limit.
+- A chunk of a split chapter that fails is tried again by itself, as often as the failure policy says. The whole chapter used to be sent again.
+- An HTML comment is no longer sent to an engine without markup support and written back as visible text.
+
 ## [0.4.1] - 2026-12-27
 
 ### Fixed

@@ -29,6 +29,48 @@ def filter_glossary(glossary: dict[str, str], sources: Iterable[str]) -> dict[st
     return {k: v for k, v in glossary.items() if k in haystack}
 
 
+# What a term an engine proposes may look like. A name or a phrase fits easily;
+# a sentence, a block of instructions or a piece of markup does not.
+MAX_NEW_TERMS = 50
+MAX_TERM_SOURCE_CHARS = 64
+MAX_TERM_TARGET_CHARS = 128
+_NOT_IN_A_TERM = frozenset("<>\r\n\t")
+
+
+def accept_new_terms(
+    proposed: dict[str, str], source_text: str, known: dict[str, str]
+) -> dict[str, str]:
+    """The terms an engine proposed that are fit to hand back to the caller.
+
+    The engine read the chapter, and the chapter can talk to it, so a proposal
+    is a stranger's text. The caller stores what comes back and sends it with
+    every later chapter of the novel, so one steered reply could otherwise
+    plant instructions, a wrong translation of a common word, or thousands of
+    entries, for good. A term is kept when it is short, single-line and free
+    of markup, is not known already, and its source occurs in the chapter's
+    text (its text, not its markup: a tag name is not a term).
+    """
+    accepted: dict[str, str] = {}
+    for raw_source, raw_target in proposed.items():
+        source, target = raw_source.strip(), raw_target.strip()
+        if (
+            not source
+            or not target
+            or source == target
+            or source in known
+            or len(source) > MAX_TERM_SOURCE_CHARS
+            or len(target) > MAX_TERM_TARGET_CHARS
+            or not _NOT_IN_A_TERM.isdisjoint(source)
+            or not _NOT_IN_A_TERM.isdisjoint(target)
+            or source not in source_text
+        ):
+            continue
+        accepted[source] = target
+        if len(accepted) == MAX_NEW_TERMS:
+            break
+    return accepted
+
+
 def protect(text: str, glossary: dict[str, str]) -> tuple[str, dict[str, str]]:
     """Replace glossary source terms in ``text`` with placeholder codepoints.
 

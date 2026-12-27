@@ -297,7 +297,9 @@ persist across restarts.
   never rejected just for being busy.
 - **Transient errors** (5xx, timeouts, 429 with a short `Retry-After`):
   retried on the same engine with exponential backoff
-  (`failure_policy.transient_retries`, default 2).
+  (`failure_policy.transient_retries`, default 2), or after the `Retry-After`
+  when that is longer. In a chapter split into chunks only the failed chunk is
+  sent again.
 - **Quota errors** (long 429, 402, DeepL 456): the whole _provider_ is
   benched until the reset time — all its models skip together.
 - **Repeated failures**: after `failure_threshold` consecutive failed

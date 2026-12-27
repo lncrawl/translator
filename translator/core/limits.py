@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..config import FailurePolicy
-from ..engines import Engine, EngineStatus, ProviderSettings
+from ..engines import Engine, EngineError, EngineStatus, ProviderSettings
 
 
 def min_interval(settings: ProviderSettings) -> float:
@@ -23,6 +23,13 @@ def min_interval(settings: ProviderSettings) -> float:
     if settings.rpm:
         return 60.0 / settings.rpm
     return 0.0
+
+
+def retry_delay(policy: FailurePolicy, attempt: int, error: EngineError) -> float:
+    """Seconds to wait before trying again after failed ``attempt`` (from 0):
+    the policy's backoff, or what the provider asked for when that is longer."""
+    backoff = policy.backoff_base_seconds * (2**attempt)
+    return max(backoff, float(error.retry_after_seconds or 0))
 
 
 @dataclass
