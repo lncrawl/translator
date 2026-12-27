@@ -15,7 +15,7 @@ jobs:
           fetch-tags: true
 
       # setup-uv stopped publishing floating major tags after v7 — pin exact.
-      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - uses: astral-sh/setup-uv@v8.3.2
 
       - name: Read target version from CHANGELOG
         id: changelog
@@ -47,7 +47,7 @@ jobs:
         run: uv version "$version"
 
       - name: Commit version bump
-        uses: EndBug/add-and-commit@290ea2c423ad77ca9c62ae0f5b224379612c0321 # v10
+        uses: EndBug/add-and-commit@v10
         with:
           add: "pyproject.toml uv.lock"
           message: "Bump version to v${{ steps.changelog.outputs.value }}"
